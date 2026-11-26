@@ -77,7 +77,10 @@ function ConfiguredGoogleAuthButton({
   contentStyle,
   textStyle,
 }) {
-  const [request, response, promptAsync] = Google.useAuthRequest(GOOGLE_CLIENT_IDS);
+  const [request, response, promptAsync] = Google.useAuthRequest(
+    GOOGLE_CLIENT_IDS,
+    { native: 'myapp:/oauthredirect' },
+  );
   const callbacks = useRef({ onLoadingChange, onTokens });
 
   useEffect(() => {

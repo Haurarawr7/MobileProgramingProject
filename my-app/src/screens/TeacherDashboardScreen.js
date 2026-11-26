@@ -110,7 +110,7 @@ export default function TeacherDashboardScreen({
         </View>
       )) : (
         <Text style={styles.empty}>
-          Belum ada siswa yang terdaftar pada sekolah {data?.school || user?.school || 'ini'}.
+          Belum ada siswa dengan data sekolah dan kelas lengkap pada sekolah {data?.school || user?.school || 'ini'}.
         </Text>
       )}
     </ScrollView>

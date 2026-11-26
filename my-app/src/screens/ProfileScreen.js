@@ -85,6 +85,14 @@ export default function ProfileScreen({
       Alert.alert('Nama belum diisi', 'Masukkan nama sebelum menyimpan profil.');
       return;
     }
+    if (user?.role === 'student' && !user?.isGuest && !school.trim()) {
+      Alert.alert('Sekolah belum diisi', 'Isi nama sekolah agar Guru di sekolahmu dapat menemukan profilmu.');
+      return;
+    }
+    if (user?.role === 'student' && !user?.isGuest && !grade.trim()) {
+      Alert.alert('Kelas belum diisi', 'Isi kelas agar Guru dapat mengetahui kelasmu.');
+      return;
+    }
 
     setSaving(true);
     try {
@@ -186,6 +194,8 @@ export default function ProfileScreen({
             <Text style={styles.profileSub}>
               {[user.grade, user.school].filter(Boolean).join(' · ')}
             </Text>
+          ) : user?.role === 'student' && !user?.isGuest ? (
+            <Text style={styles.profileHint}>Isi sekolah dan kelas agar terlihat di dashboard Guru.</Text>
           ) : null}
         </View>
         <TouchableOpacity
@@ -212,6 +222,11 @@ export default function ProfileScreen({
       {editing ? (
         <View style={styles.editCard}>
           <Text style={styles.editTitle}>Edit profil</Text>
+          {user?.role === 'student' && !user?.isGuest ? (
+            <Text style={styles.editHint}>
+              Sekolah dan kelas wajib diisi agar Guru dari sekolahmu dapat melihat progresmu.
+            </Text>
+          ) : null}
           {[
             { label: 'Nama', key: 'name', value: name, placeholder: 'Nama kamu' },
             { label: 'Sekolah', key: 'school', value: school, placeholder: 'Nama sekolah' },
@@ -391,6 +406,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   profileSub: { fontSize: 13, color: COLORS.text },
+  profileHint: { fontSize: 11, lineHeight: 15, color: COLORS.blue, marginTop: 4 },
   editCard: {
     padding: 16,
     borderRadius: 8,
@@ -404,6 +420,7 @@ const styles = StyleSheet.create({
     color: COLORS.primary,
     marginBottom: 14,
   },
+  editHint: { fontSize: 12, lineHeight: 18, color: COLORS.text, marginBottom: 12 },
   editField: { marginBottom: 12 },
   editLabel: {
     fontSize: 13,

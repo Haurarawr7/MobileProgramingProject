@@ -148,7 +148,14 @@ export async function getTeacherDashboard() {
     where('role', '==', 'student'),
     limit(100),
   ));
-  const students = await Promise.all(studentSnapshot.docs.map(async (studentDoc) => {
+  const completeStudentProfiles = studentSnapshot.docs.filter((studentDoc) => {
+    const student = studentDoc.data();
+    return typeof student.school === 'string' &&
+      student.school.trim().length > 0 &&
+      typeof student.grade === 'string' &&
+      student.grade.trim().length > 0;
+  });
+  const students = await Promise.all(completeStudentProfiles.map(async (studentDoc) => {
     const student = studentDoc.data();
     const [progressSnapshot, activitySnapshot, worksheetSnapshot] = await Promise.all([
       getDocs(collection(db, 'users', studentDoc.id, 'progress')),
