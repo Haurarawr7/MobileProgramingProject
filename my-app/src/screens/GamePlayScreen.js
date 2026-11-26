@@ -64,7 +64,11 @@ export default function GamePlayScreen({ config, onBack, onReward }) {
     setResult(stats);
     if (!rewardSent.current) {
       rewardSent.current = true;
-      onReward?.(stats);
+      onReward?.({
+        ...stats,
+        level: config.level,
+        materiId: config.materiId,
+      });
     }
   };
 

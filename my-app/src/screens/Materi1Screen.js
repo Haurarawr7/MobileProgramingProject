@@ -799,6 +799,115 @@ export const MATERI = [
       },
     ],
   },
+  {
+    id: 'm7',
+    title: 'Object-Oriented Programming',
+    level: 'SMA',
+    topic: 'OOP',
+    duration: '15 menit',
+    summary: 'Kelompokkan data dan perilaku ke dalam class dan object.',
+    sections: [
+      {
+        heading: 'Class dan object',
+        blocks: [
+          {
+            type: 'p',
+            text: 'Object-Oriented Programming (OOP) menyusun program sebagai object yang memiliki data (atribut) dan perilaku (method). Class adalah rancangan untuk membuat object.',
+          },
+          {
+            type: 'p',
+            text: 'Contoh: class Buku dapat memiliki atribut judul dan halaman, serta method ringkasan. Object adalah satu buku tertentu yang dibuat dari rancangan tersebut.',
+          },
+          {
+            type: 'tip',
+            text: 'Class adalah cetak biru; object adalah contoh nyata yang dibuat dari cetak biru itu.',
+          },
+        ],
+      },
+      {
+        heading: 'Empat konsep utama',
+        blocks: [
+          {
+            type: 'list',
+            items: [
+              'Encapsulation: menjaga data dan menyediakan method untuk mengaksesnya dengan aman.',
+              'Abstraction: menampilkan hal penting dan menyembunyikan detail implementasi.',
+              'Inheritance: membuat class baru yang mewarisi perilaku class lain.',
+              'Polymorphism: satu antarmuka dapat memiliki perilaku berbeda pada object yang berbeda.',
+            ],
+          },
+        ],
+      },
+      {
+        heading: 'Contoh kode',
+        blocks: [
+          {
+            type: 'code',
+            text: `class Buku:
+    def __init__(self, judul, halaman):
+        self.judul = judul
+        self.halaman = halaman
+
+    def ringkasan(self):
+        return f"{self.judul} memiliki {self.halaman} halaman"
+
+novel = Buku("Pohon Biner", 120)
+print(novel.ringkasan())`,
+          },
+          {
+            type: 'steps',
+            items: [
+              'Class Buku mendefinisikan rancangan object.',
+              'Constructor __init__ mengisi atribut judul dan halaman.',
+              'Method ringkasan menggunakan data milik object.',
+              'novel adalah object yang dibuat dari class Buku.',
+            ],
+          },
+        ],
+      },
+      {
+        heading: 'Kapan OOP berguna?',
+        blocks: [
+          {
+            type: 'p',
+            text: 'OOP membantu memisahkan tanggung jawab dan menggunakan kembali kode ketika program memiliki banyak entitas dengan data serta perilakunya sendiri. Untuk program kecil, fungsi sederhana bisa lebih mudah dipahami.',
+          },
+        ],
+      },
+    ],
+    quiz: [
+      {
+        q: 'Apa peran class dalam OOP?',
+        options: ['Rancangan untuk membuat object', 'Nilai yang hanya bisa dicetak', 'Perulangan program', 'Tempat menyimpan semua file'],
+        answer: 0,
+        explanation: 'Class mendefinisikan struktur dan perilaku yang dapat dimiliki object.',
+      },
+      {
+        q: 'Object biasanya memiliki…',
+        options: ['Atribut dan method', 'Hanya komentar', 'Hanya file gambar', 'Alamat IP'],
+        answer: 0,
+        explanation: 'Atribut menyimpan data, sedangkan method mendefinisikan perilaku object.',
+      },
+      {
+        q: 'Menjaga data dan membatasi akses langsung ke dalamnya disebut…',
+        options: ['Encapsulation', 'Sorting', 'Iteration', 'Compilation'],
+        answer: 0,
+        explanation: 'Encapsulation mengelompokkan data dan menyediakan cara terkontrol untuk menggunakannya.',
+      },
+      {
+        q: 'novel = Buku("Pohon Biner", 120) menghasilkan…',
+        options: ['Object dari class Buku', 'Class baru bernama novel', 'Method ringkasan', 'Loop sebanyak 120 kali'],
+        answer: 0,
+        explanation: 'Baris itu membuat object novel menggunakan rancangan class Buku.',
+      },
+      {
+        q: 'Konsep OOP yang memungkinkan class mewarisi perilaku class lain adalah…',
+        options: ['Inheritance', 'Abstraction', 'Encapsulation', 'Indexing'],
+        answer: 0,
+        explanation: 'Inheritance memungkinkan class turunan memakai atau memperluas perilaku class induk.',
+      },
+    ],
+  },
 ];
 
 // ---------------------------------------------------------------- helpers
@@ -811,8 +920,28 @@ export function shuffle(arr) {
   return a;
 }
 
+function shuffleForDay(arr, dateKey) {
+  let seed = Array.from(dateKey).reduce(
+    (value, character) => (value * 31 + character.charCodeAt(0)) >>> 0,
+    7,
+  );
+  const nextRandom = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
+  const result = [...arr];
+  for (let index = result.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(nextRandom() * (index + 1));
+    [result[index], result[swapIndex]] = [result[swapIndex], result[index]];
+  }
+  return result;
+}
+
 // Kuis harian: campuran soal dari semua materi.
-export function buildDailyQuiz(count = 5) {
+export function buildDailyQuiz(
+  count = 5,
+  dateKey = new Date().toISOString().slice(0, 10),
+) {
   const all = MATERI.flatMap((m) => m.quiz.map((q) => ({ ...q, from: m.title })));
-  return shuffle(all).slice(0, count);
+  return shuffleForDay(all, dateKey).slice(0, count);
 }

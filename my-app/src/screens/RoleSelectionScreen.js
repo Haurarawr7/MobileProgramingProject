@@ -4,16 +4,22 @@ import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../constants/colors';
 import { FONTS } from '../constants/fonts';
 import {
-  TEACHER_EMAIL,
+  USER_ROLE_ADMIN,
   USER_ROLE_STUDENT,
   USER_ROLE_TEACHER,
 } from '../constants/userRoles';
 
 const ROLES = [
   {
+    id: USER_ROLE_ADMIN,
+    title: 'Admin',
+    description: 'Khusus akun admin terdaftar dengan email terverifikasi.',
+    icon: 'shield-checkmark-outline',
+  },
+  {
     id: USER_ROLE_TEACHER,
     title: 'Guru',
-    description: `Khusus ${TEACHER_EMAIL}. Buat dan bagikan QR pelajaran.`,
+    description: 'Masuk setelah pengajuan akses Guru disetujui admin.',
     icon: 'school-outline',
   },
   {

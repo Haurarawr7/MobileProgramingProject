@@ -18,6 +18,7 @@ import { FONTS } from '../constants/fonts';
 import {
   normalizeUserRole,
   USER_ROLE_LABELS,
+  USER_ROLE_ADMIN,
   USER_ROLE_STUDENT,
 } from '../constants/userRoles';
 import {
@@ -36,6 +37,8 @@ export default function LoginScreen({
   const selectedRole = normalizeUserRole(role);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [emailError, setEmailError] = useState('');
+  const [passwordError, setPasswordError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -69,12 +72,14 @@ export default function LoginScreen({
   };
 
   const handleLogin = async () => {
+    setEmailError('');
+    setPasswordError('');
     if (!email.trim()) {
-      Alert.alert('Perhatian', 'Silakan masukkan alamat email Anda.');
+      setEmailError('Silakan masukkan alamat email Anda.');
       return;
     }
     if (!password) {
-      Alert.alert('Perhatian', 'Silakan masukkan kata sandi.');
+      setPasswordError('Silakan masukkan kata sandi.');
       return;
     }
 
@@ -87,11 +92,16 @@ export default function LoginScreen({
           Alert.alert('Profil belum tersinkron', result.syncError);
         }
       } else {
-        Alert.alert('Gagal Masuk', result.error || 'Email atau kata sandi tidak cocok.');
+        const message = result.error || 'Email atau kata sandi tidak cocok.';
+        if (['auth/invalid-email', 'auth/user-not-found'].includes(result.errorCode)) {
+          setEmailError(message);
+        } else {
+          setPasswordError(message);
+        }
       }
     } catch (error) {
       console.warn('Email sign-in failed', error);
-      Alert.alert('Gagal Masuk', 'Terjadi kesalahan. Silakan coba lagi.');
+      setPasswordError('Terjadi kesalahan. Silakan coba lagi.');
     } finally {
       setLoading(false);
     }
@@ -120,7 +130,7 @@ export default function LoginScreen({
 
   const handleForgotPassword = () => {
     if (!email.trim()) {
-      Alert.alert('Lupa Kata Sandi', 'Masukkan email Anda di kolom email terlebih dahulu.');
+      setEmailError('Masukkan email Anda di kolom email terlebih dahulu.');
       return;
     }
     Alert.alert(
@@ -135,7 +145,7 @@ export default function LoginScreen({
             if (res.success) {
               Alert.alert('Sukses', 'Tautan pemulihan kata sandi telah dikirim ke email Anda.');
             } else {
-              Alert.alert('Gagal', res.error || 'Tidak dapat mengirim email reset.');
+              setEmailError(res.error || 'Tidak dapat mengirim email reset.');
             }
           },
         },
@@ -180,7 +190,7 @@ export default function LoginScreen({
 
           <View style={styles.fieldGroup}>
             <Text style={styles.label}>Email</Text>
-            <View style={styles.inputContainer}>
+            <View style={[styles.inputContainer, emailError && styles.inputError]}>
               <Ionicons name="mail-outline" size={20} color={COLORS.gray} />
               <TextInput
                 style={styles.input}
@@ -190,14 +200,23 @@ export default function LoginScreen({
                 autoCapitalize="none"
                 autoCorrect={false}
                 value={email}
-                onChangeText={setEmail}
+                onChangeText={(value) => {
+                  setEmail(value);
+                  setEmailError('');
+                  setPasswordError('');
+                }}
               />
             </View>
+            {emailError ? (
+              <Text style={styles.errorText} accessibilityLiveRegion="polite">
+                {emailError}
+              </Text>
+            ) : null}
           </View>
 
           <View style={styles.fieldGroup}>
             <Text style={styles.label}>Kata sandi</Text>
-            <View style={styles.passwordContainer}>
+            <View style={[styles.passwordContainer, passwordError && styles.inputError]}>
               <Ionicons name="lock-closed-outline" size={20} color={COLORS.gray} />
               <TextInput
                 style={styles.passwordInput}
@@ -206,7 +225,10 @@ export default function LoginScreen({
                 secureTextEntry={!showPassword}
                 autoCapitalize="none"
                 value={password}
-                onChangeText={setPassword}
+                onChangeText={(value) => {
+                  setPassword(value);
+                  setPasswordError('');
+                }}
               />
               <TouchableOpacity
                 onPress={() => setShowPassword((prev) => !prev)}
@@ -221,6 +243,11 @@ export default function LoginScreen({
                 />
               </TouchableOpacity>
             </View>
+            {passwordError ? (
+              <Text style={styles.errorText} accessibilityLiveRegion="polite">
+                {passwordError}
+              </Text>
+            ) : null}
           </View>
 
           <View style={styles.rowOptions}>
@@ -287,12 +314,14 @@ export default function LoginScreen({
             </TouchableOpacity>
           ) : null}
 
-          <View style={styles.footerRow}>
-            <Text style={styles.footerText}>Belum punya akun? </Text>
-            <TouchableOpacity onPress={onGoRegister} hitSlop={8}>
-              <Text style={styles.footerLink}>Daftar sekarang</Text>
-            </TouchableOpacity>
-          </View>
+          {selectedRole !== USER_ROLE_ADMIN ? (
+            <View style={styles.footerRow}>
+              <Text style={styles.footerText}>Belum punya akun? </Text>
+              <TouchableOpacity onPress={onGoRegister} hitSlop={8}>
+                <Text style={styles.footerLink}>Daftar sekarang</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -380,6 +409,12 @@ const styles = StyleSheet.create({
   fieldGroup: {
     marginBottom: 16,
   },
+  errorText: {
+    fontFamily: FONTS.sans,
+    fontSize: 12,
+    color: '#B42318',
+    marginTop: 6,
+  },
   label: {
     fontFamily: FONTS.sansMedium,
     fontSize: 13,
@@ -396,6 +431,9 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: 14,
     backgroundColor: COLORS.white,
+  },
+  inputError: {
+    borderColor: '#B42318',
   },
   input: {
     flex: 1,

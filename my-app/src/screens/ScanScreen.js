@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AppState,
+  Linking,
   View,
   Text,
   TouchableOpacity,
@@ -12,6 +14,7 @@ import { COLORS } from '../constants/colors';
 import { isValidFormConfig } from '../utils/forms';
 import {
   createLessonFromTopic,
+  isValidQrWorksheet,
   isValidQrLesson,
   isValidQrLessonTopic,
   SUPPORTED_LESSON_TOPICS,
@@ -26,6 +29,56 @@ export default function ScanScreen({
 }) {
   const [permission, requestPermission] = useCameraPermissions();
   const [scanned, setScanned] = useState(false);
+  const [permissionError, setPermissionError] = useState('');
+  const initialRequestStarted = useRef(false);
+
+  const requestCameraAccess = useCallback(async () => {
+    setPermissionError('');
+    try {
+      await requestPermission();
+    } catch (error) {
+      console.warn('Gagal meminta izin kamera:', error);
+      setPermissionError('Izin kamera gagal diminta. Periksa pengaturan aplikasi.');
+    }
+  }, [requestPermission]);
+
+  useEffect(() => {
+    if (
+      !permission ||
+      permission.granted ||
+      permission.status !== 'undetermined' ||
+      !permission.canAskAgain ||
+      initialRequestStarted.current
+    ) {
+      return undefined;
+    }
+
+    initialRequestStarted.current = true;
+    const timer = setTimeout(() => requestCameraAccess(), 0);
+    return () => clearTimeout(timer);
+  }, [permission, requestCameraAccess]);
+
+  useEffect(() => {
+    if (!permission || permission.granted || permission.canAskAgain) {
+      return undefined;
+    }
+
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') requestCameraAccess();
+    });
+    return () => subscription.remove();
+  }, [permission, requestCameraAccess]);
+
+  const handlePermissionAction = () => {
+    if (permission?.canAskAgain === false) {
+      Linking.openSettings().catch((error) => {
+        console.warn('Gagal membuka pengaturan aplikasi:', error);
+        setPermissionError('Pengaturan aplikasi tidak dapat dibuka.');
+      });
+      return;
+    }
+    requestCameraAccess();
+  };
 
   const handleScan = ({ data }) => {
     if (scanned) return;
@@ -54,6 +107,11 @@ export default function ScanScreen({
         return;
       }
       onScanned({ type: 'lesson', lesson });
+      return;
+    }
+
+    if (isValidQrWorksheet(payload)) {
+      onScanned({ type: 'worksheet', worksheet: payload });
       return;
     }
 
@@ -107,13 +165,20 @@ export default function ScanScreen({
       ) : !permission.granted ? (
         <View style={common.emptyBox}>
           <Text style={common.emptyDesc}>
-            Aplikasi membutuhkan izin kamera untuk memindai QR.
+            {permission.canAskAgain === false
+              ? 'Izin kamera diblokir. Aktifkan izin Kamera melalui pengaturan aplikasi.'
+              : 'Aplikasi membutuhkan izin kamera untuk memindai QR.'}
           </Text>
+          {permissionError ? (
+            <Text style={styles.permissionError}>{permissionError}</Text>
+          ) : null}
           <TouchableOpacity
             style={[common.quizButton, styles.permissionButton]}
-            onPress={requestPermission}
+            onPress={handlePermissionAction}
           >
-            <Text style={common.quizButtonText}>Izinkan Kamera</Text>
+            <Text style={common.quizButtonText}>
+              {permission.canAskAgain === false ? 'Buka Pengaturan' : 'Izinkan Kamera'}
+            </Text>
           </TouchableOpacity>
         </View>
       ) : (
@@ -150,5 +215,10 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.primary,
   },
   permissionButton: { marginTop: 16, paddingHorizontal: 24 },
+  permissionError: {
+    marginTop: 10,
+    color: COLORS.red,
+    textAlign: 'center',
+  },
   scanGenerateButton: { margin: 24 },
 });

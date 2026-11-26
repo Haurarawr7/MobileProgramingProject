@@ -11,21 +11,24 @@ import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '../constants/colors';
 import { FONTS } from '../constants/fonts';
 import { ILLUSTRATION } from '../constants/assets';
-import { MATERI } from '../constants/data';
+import { GAMES, MATERI } from '../constants/data';
 import common from '../styles/common';
 
 const LEVELS = [1, 2, 3, 4, 5];
 
 export default function GameSetupScreen({
   initialMateriId = null,
-  initialLevel = 3,
+  unlockedLevels = {},
   onBack,
   onStart,
 }) {
   const [materiId, setMateriId] = useState(initialMateriId);
-  const [level, setLevel] = useState(initialLevel);
+  const [level, setLevel] = useState(unlockedLevels[initialMateriId] || 1);
   const [open, setOpen] = useState(false);
-  const selected = MATERI.find((m) => m.id === materiId);
+  const gameMateri = MATERI.filter((materi) =>
+    GAMES.some((game) => game.materiId === materi.id),
+  );
+  const selected = gameMateri.find((m) => m.id === materiId);
 
   return (
     <View style={common.mScreen}>
@@ -56,7 +59,7 @@ export default function GameSetupScreen({
 
           {open && (
             <View style={s.options}>
-              {MATERI.map((m, i) => (
+              {gameMateri.map((m, i) => (
                 <TouchableOpacity
                   key={m.id}
                   style={[
@@ -66,6 +69,7 @@ export default function GameSetupScreen({
                   ]}
                   onPress={() => {
                     setMateriId(m.id);
+                    setLevel(unlockedLevels[m.id] || 1);
                     setOpen(false);
                   }}
                 >
@@ -78,17 +82,22 @@ export default function GameSetupScreen({
           <View style={s.levelRow}>
             <Text style={s.levelLabel}>Mudah</Text>
             <View style={s.track}>
-              {LEVELS.map((l, i) => (
+              {LEVELS.map((l, i) => {
+                const isLocked = l > (unlockedLevels[materiId] || 1);
+                return (
                 <React.Fragment key={l}>
                   <TouchableOpacity
-                    onPress={() => setLevel(l)}
+                      disabled={isLocked}
+                      onPress={() => setLevel(l)}
                     hitSlop={{ top: 12, bottom: 12, left: 8, right: 8 }}
-                    accessibilityLabel={`Level ${l}`}
-                    style={[s.dot, l === level && s.dotActive]}
+                      accessibilityLabel={`Level ${l}${isLocked ? ' terkunci' : ''}`}
+                      accessibilityState={{ disabled: isLocked, selected: l === level }}
+                      style={[s.dot, l === level && s.dotActive, isLocked && s.dotLocked]}
                   />
                   {i < LEVELS.length - 1 && <View style={s.line} />}
                 </React.Fragment>
-              ))}
+                );
+              })}
             </View>
             <Text style={s.levelLabel}>Sulit</Text>
           </View>
@@ -158,6 +167,7 @@ const s = StyleSheet.create({
     borderColor: COLORS.ink,
   },
   dotActive: { width: 22, height: 22, borderRadius: 11, backgroundColor: COLORS.yellow },
+  dotLocked: { opacity: 0.35 },
   line: { flex: 1, height: 3, backgroundColor: COLORS.sky },
 
   start: {

@@ -39,6 +39,12 @@ const PRACTICE_GAMES = [
     description: 'Jawab pertanyaan singkat seputar materi algoritma.',
     icon: 'timer-outline',
   },
+  {
+    id: 'code-ordering',
+    title: 'Susun Kode OOP',
+    description: 'Seret potongan kode untuk menyusun class dan object dengan benar.',
+    icon: 'code-slash-outline',
+  },
 ];
 
 function SimulationCard({ item, onPlay, onRead }) {

@@ -7,11 +7,13 @@ import {
   query,
   runTransaction,
   serverTimestamp,
+  Timestamp,
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
 import {
-  isTeacherEmail,
+  isAdminEmail,
   normalizeUserRole,
+  USER_ROLE_ADMIN,
   USER_ROLE_STUDENT,
   USER_ROLE_TEACHER,
 } from '../constants/userRoles';
@@ -28,6 +30,13 @@ const REWARD_KEYS = new Set([
   'practice-flashcards',
   'practice-matching',
   'practice-speed-quiz',
+  'practice-code-ordering',
+  'lesson-m1',
+  'lesson-m2',
+  'lesson-m3',
+  'lesson-m4',
+  'lesson-m5',
+  'lesson-m6',
   'simulation-m1',
   'simulation-m2',
   'simulation-m3',
@@ -51,17 +60,20 @@ export async function syncUserProfile(user) {
       ? existing.points
       : 0;
     const weekDates = getCurrentWeekDateKeys();
+    const role = isAdminEmail(user.email) && user.emailVerified === true
+      ? USER_ROLE_ADMIN
+      : existing.teacherApproved === true &&
+          normalizeUserRole(existing.role) === USER_ROLE_TEACHER
+        ? USER_ROLE_TEACHER
+        : USER_ROLE_STUDENT;
     const account = {
       uid: user.uid,
       email: user.email || null,
       name: (user.name || 'Siswa').trim().slice(0, 50) || 'Siswa',
       photoURL: user.photoURL?.slice(0, 2048) || null,
       isGuest: Boolean(user.isGuest),
-      role: isTeacherEmail(user.email) &&
-        (normalizeUserRole(existing.role) === USER_ROLE_TEACHER ||
-          normalizeUserRole(user.role) === USER_ROLE_TEACHER)
-        ? USER_ROLE_TEACHER
-        : USER_ROLE_STUDENT,
+      role,
+      teacherApproved: role === USER_ROLE_TEACHER,
       school: typeof existing.school === 'string' ? existing.school.slice(0, 100) : '',
       grade: typeof existing.grade === 'string' ? existing.grade.slice(0, 40) : '',
       points,
@@ -83,6 +95,7 @@ export async function syncUserProfile(user) {
         (Array.isArray(existing.streakDays) ? existing.streakDays : [])
           .filter((date) => typeof date === 'string' && weekDates.includes(date)),
       )],
+      dailyQuizRewardDate: existing.dailyQuizRewardDate || null,
       rewardedActivities: [...new Set(
         (Array.isArray(existing.rewardedActivities) ? existing.rewardedActivities : [])
           .filter((key) => REWARD_KEYS.has(key)),
@@ -97,12 +110,14 @@ export async function syncUserProfile(user) {
       updatedAt: serverTimestamp(),
     };
     transaction.set(userRef, account);
-    if (!account.isGuest) {
+    if (!account.isGuest && account.role !== USER_ROLE_ADMIN) {
       transaction.set(leaderboardRef, {
         uid: user.uid,
         name: account.name,
         points: account.lifetimePoints,
       });
+    } else {
+      transaction.delete(leaderboardRef);
     }
     return account;
   });
@@ -119,6 +134,9 @@ export async function updateUserProfile(uid, profile) {
     const snapshot = await transaction.get(userRef);
     if (!snapshot.exists()) throw new Error('User profile is not initialized.');
     const account = snapshot.data();
+    if (account.role === USER_ROLE_TEACHER && profile.school.trim() !== account.school) {
+      throw new Error('Sekolah tidak dapat diubah setelah akun Guru disetujui admin.');
+    }
     const updated = {
       ...account,
       name: profile.name.trim(),
@@ -132,7 +150,7 @@ export async function updateUserProfile(uid, profile) {
       grade: updated.grade,
       updatedAt: updated.updatedAt,
     });
-    if (!account.isGuest) {
+    if (!account.isGuest && account.role !== USER_ROLE_ADMIN) {
       transaction.set(leaderboardRef, {
         uid,
         name: updated.name,
@@ -147,6 +165,7 @@ export function subscribeUserData(uid, onUpdate, onError) {
   let profile = {};
   let progress = [];
   let activities = [];
+  let activeDays = [];
 
   const publish = () => {
     const readingProgress = Object.fromEntries(
@@ -170,6 +189,10 @@ export function subscribeUserData(uid, onUpdate, onError) {
       readingProgress,
       completedMateri,
       activities,
+      activeDays: [...new Set([
+        ...activeDays,
+        ...(Array.isArray(profile.streakDays) ? profile.streakDays : []),
+      ])],
       lastOpenedId: latestProgress?.id || null,
     });
   };
@@ -193,6 +216,10 @@ export function subscribeUserData(uid, onUpdate, onError) {
   const unsubscribeActivities = onSnapshot(
     collection(db, 'users', uid, 'activities'),
     (snapshot) => {
+      activeDays = [...new Set(snapshot.docs
+        .map((item) => item.data().createdAt?.toDate?.())
+        .filter((date) => date instanceof Date && !Number.isNaN(date.getTime()))
+        .map((date) => toKey(date)))].sort();
       activities = snapshot.docs
         .map((item) => ({ id: item.id, ...item.data() }))
         .sort(
@@ -200,13 +227,19 @@ export function subscribeUserData(uid, onUpdate, onError) {
             (second.createdAt?.toMillis?.() || 0) -
             (first.createdAt?.toMillis?.() || 0),
         )
-        .slice(0, 10)
+        .slice(0, 100)
         .map((item) => ({
           id: item.id,
           icon: item.icon || 'sparkles-outline',
           title: item.title || 'Aktivitas belajar',
           subtitle: item.subtitle || '',
           time: item.createdAt?.toDate?.().toLocaleDateString('id-ID') || 'Baru saja',
+          kind: item.kind || '',
+          level: item.level,
+          materiId: item.materiId,
+          correct: item.correct,
+          mistakes: item.mistakes,
+          total: item.total,
         }));
       publish();
     },
@@ -238,6 +271,7 @@ export function subscribeLeaderboard(onUpdate, onError) {
 export async function recordLearningActivity(uid, {
   activityId,
   rewardKey,
+  dailyQuizRewardDate,
   result,
 }) {
   if (auth.currentUser?.uid !== uid) {
@@ -255,6 +289,21 @@ export async function recordLearningActivity(uid, {
   }
   if (rewardKey && !REWARD_KEYS.has(rewardKey)) {
     throw new Error('This activity is not eligible for a point reward.');
+  }
+  let dailyQuizRewardTimestamp = null;
+  if (dailyQuizRewardDate !== undefined && dailyQuizRewardDate !== null) {
+    const rewardDate = new Date(`${dailyQuizRewardDate}T00:00:00.000Z`);
+    if (
+      result.kind !== 'quiz' ||
+      typeof dailyQuizRewardDate !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(dailyQuizRewardDate) ||
+      dailyQuizRewardDate !== new Date().toISOString().slice(0, 10) ||
+      Number.isNaN(rewardDate.getTime()) ||
+      rewardDate.toISOString().slice(0, 10) !== dailyQuizRewardDate
+    ) {
+      throw new Error('Daily quiz reward date is invalid.');
+    }
+    dailyQuizRewardTimestamp = Timestamp.fromDate(rewardDate);
   }
   const activity = {
     ...result,
@@ -291,47 +340,53 @@ export async function recordLearningActivity(uid, {
       streakDays,
     };
 
-    if (activitySnapshot.exists()) {
-      transaction.update(userRef, {
-        ...nextStreak,
-        updatedAt: serverTimestamp(),
-      });
-      if (!account.isGuest) {
-        transaction.set(leaderboardRef, {
-          uid,
-          name: account.name || 'Siswa',
-          points: account.lifetimePoints ?? account.points ?? 0,
-        });
-      }
-      return { points: account.points || 0, rewarded: false };
-    }
-
     const rewardedActivities = account.rewardedActivities || [];
-    const isEligibleReward = Boolean(rewardKey) &&
+    const isEligibleActivityReward = Boolean(rewardKey) &&
       !rewardedActivities.includes(rewardKey);
-    const reward = isEligibleReward ? REWARD_POINTS : 0;
+    const previousDailyQuizTimestamp = account.dailyQuizRewardDate?.toDate?.();
+    const previousDailyQuizDate = previousDailyQuizTimestamp
+      ? previousDailyQuizTimestamp.toISOString().slice(0, 10)
+      : null;
+    const isEligibleDailyQuizReward = Boolean(dailyQuizRewardTimestamp) &&
+      previousDailyQuizDate !== dailyQuizRewardDate;
+    const reward = isEligibleActivityReward || isEligibleDailyQuizReward
+      ? REWARD_POINTS
+      : 0;
     const points = (account.points || 0) + reward;
     const lifetimePoints = (account.lifetimePoints ?? account.points ?? 0) + reward;
+    const nextRewardedActivities = isEligibleActivityReward
+      ? [...rewardedActivities, rewardKey]
+      : rewardedActivities;
+    const nextDailyQuizRewardDate = isEligibleDailyQuizReward
+      ? dailyQuizRewardTimestamp
+      : account.dailyQuizRewardDate || null;
+    const isNewActivity = !activitySnapshot.exists();
+    const shouldIncrementQuizCount = result.kind === 'quiz' &&
+      (isNewActivity || isEligibleDailyQuizReward);
     const nextAccount = {
       ...account,
       points,
       lifetimePoints,
+      dailyQuizRewardDate: nextDailyQuizRewardDate,
       ...nextStreak,
-      ...(result.kind === 'quiz' ? { quizCount: (account.quizCount || 0) + 1 } : {}),
-      rewardedActivities: reward
-        ? [...rewardedActivities, rewardKey]
-        : rewardedActivities,
+      ...(shouldIncrementQuizCount
+        ? { quizCount: (account.quizCount || 0) + 1 }
+        : {}),
+      rewardedActivities: nextRewardedActivities,
     };
-    transaction.set(activityRef, activity);
+    if (isNewActivity) transaction.set(activityRef, activity);
     transaction.update(userRef, {
       points,
       lifetimePoints,
+      dailyQuizRewardDate: nextDailyQuizRewardDate,
       ...nextStreak,
-      ...(result.kind === 'quiz' ? { quizCount: nextAccount.quizCount } : {}),
+      ...(shouldIncrementQuizCount
+        ? { quizCount: nextAccount.quizCount }
+        : {}),
       rewardedActivities: nextAccount.rewardedActivities,
       updatedAt: serverTimestamp(),
     });
-    if (!account.isGuest) {
+    if (!account.isGuest && account.role !== USER_ROLE_ADMIN) {
       transaction.set(leaderboardRef, {
         uid,
         name: nextAccount.name || 'Siswa',
@@ -374,7 +429,7 @@ export async function unlockStoryWithPoints(uid, storyId, cost) {
       unlockedStories: nextUnlockedStories,
       updatedAt: serverTimestamp(),
     });
-    if (!account.isGuest) {
+    if (!account.isGuest && account.role !== USER_ROLE_ADMIN) {
       transaction.set(leaderboardRef, {
         uid,
         name: account.name || 'Siswa',

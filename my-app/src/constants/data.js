@@ -25,6 +25,7 @@ export const MATERI = [
   { id: 'm4', title: 'Selection Sort', level: 'SMA', topic: 'Algoritma', duration: '14 menit' },
   { id: 'm5', title: 'Quick Sort', level: 'SMA', topic: 'Algoritma', duration: '20 menit' },
   { id: 'm6', title: 'Insertion Sort', level: 'SMA', topic: 'Algoritma', duration: '16 menit' },
+  { id: 'm7', title: 'Object-Oriented Programming', level: 'SMA', topic: 'OOP', duration: '15 menit' },
 ];
 
 // Daftar Mini Game (ubah judul/tambah game di sini)

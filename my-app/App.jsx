@@ -15,6 +15,7 @@ import {
   subscribeUserData,
   unlockStoryWithPoints,
 } from './src/services/userData';
+import { submitWorksheet } from './src/services/management';
 
 import HomeScreen from './src/screens/HomeScreen';
 import MateriScreen from './src/screens/MateriScreen';
@@ -26,6 +27,11 @@ import StoryChatScreen from './src/screens/StoryChatScreen';
 import MiniGameScreen from './src/screens/MiniGameScreen';
 import GameSetupScreen from './src/screens/GameSetupScreen';
 import GamePlayScreen from './src/screens/GamePlayScreen';
+import CodeOrderingScreen from './src/screens/CodeOrderingScreen';
+import WorksheetScreen from './src/screens/WorksheetScreen';
+import AdminDashboardScreen from './src/screens/AdminDashboardScreen';
+import TeacherDashboardScreen from './src/screens/TeacherDashboardScreen';
+import StreakCalendarScreen from './src/screens/StreakCalendarScreen';
 import MiniGame1 from './src/screens/inMiniGame1';
 import MiniGame2 from './src/screens/inMiniGame2';
 import MiniGame3 from './src/screens/inMiniGame3';
@@ -47,13 +53,15 @@ import {
   saveAuthenticatedProfile,
 } from './src/services/auth';
 import {
-  isTeacherEmail,
+  isAdminEmail,
   normalizeUserRole,
+  USER_ROLE_ADMIN,
   USER_ROLE_TEACHER,
 } from './src/constants/userRoles';
 import { useFonts } from 'expo-font';
 import { Poppins_400Regular, Poppins_500Medium, Poppins_600SemiBold,} from '@expo-google-fonts/poppins';
 import { InstrumentSerif_400Regular_Italic } from '@expo-google-fonts/instrument-serif';
+import { toKey } from './src/utils/streak';
 
 const MINI_GAME_SCREENS = {
   m1: MiniGame1,
@@ -70,6 +78,7 @@ export default function App() {
   const [selectedRole, setSelectedRole] = useState(null);
   const [scannedForm, setScannedForm] = useState(null);
   const [scannedLesson, setScannedLesson] = useState(null);
+  const [scannedWorksheet, setScannedWorksheet] = useState(null);
   const [lastOpenedId, setLastOpenedId] = useState(null);
   const [selectedMateriId, setSelectedMateriId] = useState(null);
   const [selectedPracticeGameId, setSelectedPracticeGameId] = useState(null);
@@ -78,9 +87,34 @@ export default function App() {
   const [readingProgress, setReadingProgress] = useState({});
   const [completedMateri, setCompletedMateri] = useState([]);
   const lastSavedProgress = useRef({});
-  const [dailyQuestions] = useState(() => buildDailyQuiz(5));
+  const [dailyQuestions] = useState(() => buildDailyQuiz(5, toKey(new Date())));
   const lastOpened = MATERI.find((m) => m.id === lastOpenedId) ?? null;
   const points = userData?.points || 0;
+  const completedLevels = {};
+  (userData?.activities || []).forEach((activity) => {
+    const level = activity.level;
+    const total = (activity.correct || 0) + (activity.mistakes || 0);
+    if (
+      activity.kind === 'simulation' &&
+      typeof activity.materiId === 'string' &&
+      Number.isInteger(level) &&
+      level >= 1 &&
+      total > 0 &&
+      activity.correct / total >= 0.8
+    ) {
+      if (!completedLevels[activity.materiId]) {
+        completedLevels[activity.materiId] = new Set();
+      }
+      completedLevels[activity.materiId].add(level);
+    }
+  });
+  const unlockedLevels = Object.fromEntries(
+    Object.entries(completedLevels).map(([materiId, passed]) => {
+      let level = 1;
+      while (level < 5 && passed.has(level)) level += 1;
+      return [materiId, level];
+    }),
+  );
   const storyUnlocked = userData?.unlockedStories?.includes('story-binary-search') || false;
   const learningStats = {
     completedLessons: completedMateri.length,
@@ -94,8 +128,9 @@ export default function App() {
   };
   const activeTab = navigationStack[navigationStack.length - 1];
   const canGenerateQr =
-    currentUser?.role === USER_ROLE_TEACHER &&
-    isTeacherEmail(currentUser.email) &&
+    (currentUser?.role === USER_ROLE_TEACHER ||
+      (currentUser?.role === USER_ROLE_ADMIN &&
+        isAdminEmail(currentUser.email))) &&
     !currentUser.isGuest &&
     !currentUser.syncError;
   const [fontsLoaded] = useFonts({ Poppins_400Regular, Poppins_500Medium, Poppins_600SemiBold, InstrumentSerif_400Regular_Italic, });
@@ -222,6 +257,7 @@ export default function App() {
     });
     recordLearningActivity(currentUser.uid, {
       activityId: `lesson_completed_${materiId}`,
+      rewardKey: `lesson-${materiId}`,
       result: {
         kind: 'lesson',
         icon: 'book-outline',
@@ -246,6 +282,9 @@ export default function App() {
         totalQuestions: result.totalQuestions,
         quizId,
       },
+      ...(quizId === 'daily'
+        ? { dailyQuizRewardDate: new Date().toISOString().slice(0, 10) }
+        : {}),
     }).catch((error) => {
       console.warn('Gagal menyimpan hasil kuis:', error);
       Alert.alert('Gagal menyimpan hasil', 'Hasil kuis belum tersinkron ke akun.');
@@ -253,7 +292,7 @@ export default function App() {
   };
 
   const awardGamePoints = async (gameId, result = {}) => {
-    const practice = gameId === 'flashcards' || gameId === 'matching' || gameId === 'speed-quiz';
+    const practice = ['flashcards', 'matching', 'speed-quiz', 'code-ordering'].includes(gameId);
     const rewardKey = practice
       ? `practice-${gameId}`
       : gameId.startsWith('simulation-')
@@ -460,7 +499,7 @@ export default function App() {
           }}
           onPlayPractice={(game) => {
             setSelectedPracticeGameId(game.id);
-            navigateTo('practice-game');
+            navigateTo(game.id === 'code-ordering' ? 'code-ordering' : 'practice-game');
           }}
           onOpenStory={openStoryChat}
         />
@@ -470,6 +509,7 @@ export default function App() {
       screen = (
         <GameSetupScreen
           initialMateriId={selectedMateriId}
+          unlockedLevels={unlockedLevels}
           onBack={goBack}
           onStart={(config) => {
             setGameConfig(config);
@@ -484,13 +524,21 @@ export default function App() {
         <GameScreen
           level={gameConfig.level}
           onBack={goBack}
-          onReward={(result) => awardGamePoints(`simulation-${gameConfig.materiId}`, result)}
+          onReward={(result) => awardGamePoints(`simulation-${gameConfig.materiId}`, {
+            ...result,
+            level: gameConfig.level,
+            materiId: gameConfig.materiId,
+          })}
         />
       ) : (
         <GamePlayScreen
           config={gameConfig}
           onBack={goBack}
-          onReward={(result) => awardGamePoints(`simulation-${gameConfig?.materiId}`, result)}
+          onReward={(result) => awardGamePoints(`simulation-${gameConfig?.materiId}`, {
+            ...result,
+            level: gameConfig?.level,
+            materiId: gameConfig?.materiId,
+          })}
         />
       );
       break;
@@ -502,6 +550,14 @@ export default function App() {
           gameId={selectedPracticeGameId}
           onBack={goBack}
           onReward={(gameId, result) => awardGamePoints(gameId, result)}
+        />
+      );
+      break;
+    case 'code-ordering':
+      screen = (
+        <CodeOrderingScreen
+          onBack={goBack}
+          onReward={(result) => awardGamePoints('code-ordering', result)}
         />
       );
       break;
@@ -542,6 +598,11 @@ export default function App() {
               navigateTo('qr-lesson');
               return;
             }
+            if (result.type === 'worksheet') {
+              setScannedWorksheet(result.worksheet);
+              navigateTo('worksheet');
+              return;
+            }
             setScannedForm(result.form);
             navigateTo('form');
           }}
@@ -550,6 +611,15 @@ export default function App() {
       break;
     case 'form':
       screen = <DynamicFormScreen config={scannedForm} onBack={goBack} />;
+      break;
+    case 'worksheet':
+      screen = (
+        <WorksheetScreen
+          worksheet={scannedWorksheet}
+          onBack={goBack}
+          onSubmit={submitWorksheet}
+        />
+      );
       break;
     case 'qr-lesson':
       screen = scannedLesson ? (
@@ -587,9 +657,28 @@ export default function App() {
         </View>
       );
       break;
+    case 'streak-calendar':
+      screen = (
+        <StreakCalendarScreen
+          activeDays={userData?.activeDays || []}
+          currentStreak={userData?.currentStreak || 0}
+          onBack={goBack}
+        />
+      );
+      break;
     case 'home':
     default:
-      screen = (
+      screen = currentUser?.role === USER_ROLE_ADMIN ? (
+        <AdminDashboardScreen user={currentUser} onLogout={handleLogout} />
+      ) : currentUser?.role === USER_ROLE_TEACHER ? (
+        <TeacherDashboardScreen
+          user={currentUser}
+          onGenerateQr={() => navigateTo('generate')}
+          onScanQr={() => navigateTo('scan')}
+          onProfile={() => navigateTo('profile')}
+          onLogout={handleLogout}
+        />
+      ) : (
         <HomeScreen
           lastOpened={lastOpened}
           lastProgress={readingProgress[lastOpenedId] || 0}
@@ -597,6 +686,7 @@ export default function App() {
           activities={userData?.activities || []}
           streakDays={userData?.streakDays || []}
           currentStreak={userData?.currentStreak || 0}
+          onViewStreak={() => navigateTo('streak-calendar')}
           userName={currentUser?.name || 'Siswa'}
           points={points}
           onGoMateri={() => {
@@ -618,7 +708,7 @@ export default function App() {
       <StatusBar barStyle="dark-content" />
       <SafeAreaView style={common.safe} edges={['top']}>
         <View style={common.screen}>{screen}</View>
-        {TABS.some((tab) => tab.key === activeTab) ? (
+        {currentUser?.role === 'student' && TABS.some((tab) => tab.key === activeTab) ? (
           <BottomTabBar active={activeTab} onChange={navigateTo} />
         ) : null}
       </SafeAreaView>

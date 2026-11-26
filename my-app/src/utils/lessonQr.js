@@ -1,5 +1,18 @@
 const LESSON_TEMPLATES = [
   {
+    aliases: ['oop', 'object oriented programming', 'pemrograman berorientasi objek'],
+    lesson: {
+      title: 'Object-Oriented Programming',
+      topic: 'OOP',
+      summary: 'Kelompokkan data dan perilaku ke dalam class dan object.',
+      content: [
+        'Object-Oriented Programming menyusun program sebagai object yang memiliki data (atribut) dan perilaku (method). Class adalah rancangan untuk membuat object.',
+        'Empat konsep utamanya adalah encapsulation (melindungi data), abstraction (menyederhanakan detail), inheritance (mewarisi perilaku), dan polymorphism (perilaku berbeda melalui antarmuka yang sama).',
+        'Contoh class Buku dapat memiliki atribut judul dan halaman, serta method ringkasan. Object novel dibuat dari class Buku dengan judul dan jumlah halaman tertentu.',
+      ].join('\n\n'),
+    },
+  },
+  {
     aliases: ['binary search tree', 'pohon pencarian biner', 'bst'],
     lesson: {
       title: 'Binary Search Tree',
@@ -156,6 +169,26 @@ export const isValidQrLessonTopic = (payload) =>
   payload.topic.trim().length >= 2 &&
   payload.topic.trim().length <= 100;
 
+export const isValidQrWorksheet = (payload) =>
+  payload &&
+  typeof payload === 'object' &&
+  !Array.isArray(payload) &&
+  payload.type === 'lkpd' &&
+  payload.version === 1 &&
+  typeof payload.worksheetId === 'string' &&
+  /^[A-Za-z0-9_-]{1,80}$/.test(payload.worksheetId) &&
+  typeof payload.title === 'string' &&
+  payload.title.trim().length > 0 &&
+  payload.title.trim().length <= 100 &&
+  Array.isArray(payload.questions) &&
+  payload.questions.length > 0 &&
+  payload.questions.length <= 10 &&
+  payload.questions.every((question) =>
+    typeof question === 'string' &&
+    question.trim().length > 0 &&
+    question.trim().length <= 250,
+  );
+
 export const createLessonFromTopic = (topic) => {
   const normalizedTopic = normalizeTopic(topic);
   const template = LESSON_TEMPLATES.find((item) =>
@@ -171,4 +204,4 @@ export const createLessonFromTopic = (topic) => {
 };
 
 export const SUPPORTED_LESSON_TOPICS =
-  'tree/pohon, binary search tree, linked list, stack, queue, graph, binary search, dan recursion';
+  'tree/pohon, binary search tree, linked list, stack, queue, graph, binary search, recursion, dan OOP';

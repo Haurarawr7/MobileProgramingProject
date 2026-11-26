@@ -13,6 +13,9 @@
     },
     "android": {
       "package": "com.namakamu.belajaralgoritma",
+      "permissions": [
+        "android.permission.CAMERA"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -46,12 +49,17 @@
         "expo-image-picker",
         {
           "photosPermission": "Izinkan aplikasi memilih gambar untuk post.",
-          "cameraPermission": false,
+          "cameraPermission": "Izinkan akses kamera untuk memindai QR dan mengambil gambar.",
           "microphonePermission": false
         }
       ],
       "expo-web-browser",
       "expo-font"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "c09a8c0c-934e-4716-9c4b-296e8aa2f16d"
+      }
+    }
   }
 }

@@ -1,10 +1,12 @@
 export const USER_ROLE_STUDENT = 'student';
 export const USER_ROLE_TEACHER = 'teacher';
-export const TEACHER_EMAIL = 'hauraamnun@gmail.com';
+export const USER_ROLE_ADMIN = 'admin';
+export const ADMIN_EMAIL = 'hauraamnun@gmail.com';
 
 export const USER_ROLE_LABELS = Object.freeze({
   [USER_ROLE_STUDENT]: 'Siswa',
   [USER_ROLE_TEACHER]: 'Guru',
+  [USER_ROLE_ADMIN]: 'Admin',
 });
 
 export function normalizeUserRole(role) {
@@ -13,7 +15,7 @@ export function normalizeUserRole(role) {
     : USER_ROLE_STUDENT;
 }
 
-export function isTeacherEmail(email) {
+export function isAdminEmail(email) {
   return typeof email === 'string' &&
-    email.trim().toLowerCase() === TEACHER_EMAIL;
+    email.trim().toLowerCase() === ADMIN_EMAIL;
 }

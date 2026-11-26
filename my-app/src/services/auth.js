@@ -15,9 +15,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { syncUserProfile, updateUserProfile } from './userData';
 import {
   normalizeUserRole,
-  isTeacherEmail,
-  TEACHER_EMAIL,
+  isAdminEmail,
   USER_ROLE_LABELS,
+  USER_ROLE_ADMIN,
   USER_ROLE_STUDENT,
   USER_ROLE_TEACHER,
 } from '../constants/userRoles';
@@ -61,7 +61,10 @@ export async function getSavedUser() {
       name: user.displayName || user.email?.split('@')[0] || 'Tamu',
       photoURL: user.photoURL,
       isGuest: user.isAnonymous,
-      role: USER_ROLE_STUDENT,
+      emailVerified: user.emailVerified,
+      role: isAdminEmail(user.email) && user.emailVerified
+        ? USER_ROLE_ADMIN
+        : USER_ROLE_STUDENT,
     };
     try {
       const syncedUser = await syncUserProfile(userData);
@@ -94,6 +97,7 @@ export async function saveUserSession(userData) {
           'role',
           'school',
           'grade',
+          'teacherApproved',
           'points',
           'lifetimePoints',
           'quizCount',
@@ -119,9 +123,6 @@ export async function loginWithEmail(email, password, role = USER_ROLE_STUDENT) 
   const cleanEmail = email.trim().toLowerCase();
   const selectedRole = normalizeUserRole(role);
 
-  if (selectedRole === USER_ROLE_TEACHER && !isTeacherEmail(cleanEmail)) {
-    return { success: false, error: teacherEmailOnlyMessage() };
-  }
   if (!isFirebaseConfigured) {
     return { success: false, error: 'Layanan autentikasi belum dikonfigurasi.' };
   }
@@ -155,7 +156,11 @@ export async function loginWithEmail(email, password, role = USER_ROLE_STUDENT) 
     if (session.error) return { success: false, error: session.error };
     return { success: true, ...session };
   } catch (error) {
-    return { success: false, error: formatAuthError(error.code) };
+    return {
+      success: false,
+      error: formatAuthError(error.code),
+      errorCode: error.code,
+    };
   }
 }
 
@@ -171,10 +176,13 @@ export async function registerWithEmail(
   const cleanEmail = email.trim().toLowerCase();
   const cleanName = name.trim();
   const selectedRole = normalizeUserRole(role);
-
-  if (selectedRole === USER_ROLE_TEACHER && !isTeacherEmail(cleanEmail)) {
-    return { success: false, error: teacherEmailOnlyMessage() };
+  if (selectedRole === USER_ROLE_ADMIN) {
+    return { success: false, error: 'Akun Admin hanya dapat digunakan oleh email admin yang sudah terdaftar.' };
   }
+  const accountRole = selectedRole === USER_ROLE_TEACHER
+    ? USER_ROLE_STUDENT
+    : selectedRole;
+
   if (!isFirebaseConfigured) {
     return { success: false, error: 'Layanan autentikasi belum dikonfigurasi.' };
   }
@@ -208,10 +216,10 @@ export async function registerWithEmail(
       email: user.email,
       name: cleanName || user.email.split('@')[0],
       isGuest: false,
-      role: selectedRole,
+      role: accountRole,
       emailVerified: user.emailVerified,
     };
-    const session = await createUserSession(userData, selectedRole);
+    const session = await createUserSession(userData, accountRole);
     if (session.error) return { success: false, error: session.error };
     return { success: true, ...session };
   } catch (error) {
@@ -331,7 +339,7 @@ export async function saveAuthenticatedProfile(profile) {
       name,
       photoURL: user.photoURL,
       isGuest: user.isAnonymous,
-      role: normalizeUserRole(userData.role),
+      role: normalizeUserRole(user.role),
       ...updatedProfile,
     };
     await saveUserSession(userData);
@@ -413,15 +421,13 @@ function formatAuthError(errorCode) {
 }
 
 async function createUserSession(userData, expectedRole) {
-  if (expectedRole === USER_ROLE_TEACHER) {
-    if (!isTeacherEmail(userData.email)) {
-      return rejectAuthenticatedSession(teacherEmailOnlyMessage());
-    }
-    if (userData.emailVerified !== true) {
+  if (
+    expectedRole === USER_ROLE_TEACHER &&
+    userData.emailVerified !== true
+  ) {
       return rejectAuthenticatedSession(
-        'Verifikasi email hauraamnun@gmail.com sebelum masuk sebagai Guru.',
+        'Verifikasi email Anda sebelum masuk sebagai Guru.',
       );
-    }
   }
 
   let syncedUser = userData;
@@ -432,8 +438,20 @@ async function createUserSession(userData, expectedRole) {
     console.warn('Gagal menyinkronkan profil pengguna:', error);
     syncError = 'Profil belum dapat disinkronkan ke database.';
   }
-  if (expectedRole && normalizeUserRole(syncedUser.role) !== expectedRole) {
-    const actualRole = normalizeUserRole(syncedUser.role);
+  const actualRole = normalizeUserRole(syncedUser.role);
+  if (
+    actualRole === USER_ROLE_ADMIN &&
+    isAdminEmail(userData.email) &&
+    userData.emailVerified === true
+  ) {
+    expectedRole = USER_ROLE_ADMIN;
+  }
+  if (expectedRole && actualRole !== expectedRole) {
+    if (expectedRole === USER_ROLE_TEACHER) {
+      return rejectAuthenticatedSession(
+        'Akses Guru belum disetujui admin. Masuk sebagai Siswa, lalu ajukan akses Guru dari Profil.',
+      );
+    }
     return rejectAuthenticatedSession(
       `Akun ini terdaftar sebagai ${USER_ROLE_LABELS[actualRole]}. Pilih peran tersebut untuk masuk.`,
     );
@@ -450,8 +468,4 @@ async function rejectAuthenticatedSession(errorMessage) {
   }
   await saveUserSession(null);
   return { error: errorMessage };
-}
-
-function teacherEmailOnlyMessage() {
-  return `Fitur Guru hanya tersedia untuk akun ${TEACHER_EMAIL}.`;
 }

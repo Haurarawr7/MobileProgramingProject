@@ -14,7 +14,7 @@ import common from '../styles/common';
 import SectionHeader from '../components/SectionHeader';
 import SummaryCard from '../components/SummaryCard';
 
-function StreakBar({ days = [], currentStreak = 0 }) {
+function StreakBar({ days = [], currentStreak = 0, onViewAll }) {
   const weekDateKeys = getCurrentWeekDateKeys();
   const activeDays = new Set(days);
   const labels = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
@@ -52,6 +52,14 @@ function StreakBar({ days = [], currentStreak = 0 }) {
           </Text>
         ))}
       </View>
+      <TouchableOpacity
+        accessibilityRole="button"
+        onPress={onViewAll}
+        style={styles.streakSeeAll}
+      >
+        <Text style={styles.streakSeeAllText}>Lihat semua</Text>
+        <Ionicons name="chevron-forward" size={14} color={COLORS.blue} />
+      </TouchableOpacity>
     </View>
   );
 }
@@ -121,6 +129,7 @@ export default function HomeScreen({
   userName = 'Siswa',
   streakDays = [],
   currentStreak = 0,
+  onViewStreak,
 }) {
   return (
     <ScrollView
@@ -165,7 +174,11 @@ export default function HomeScreen({
           />
         ))}
       </View>
-      <StreakBar days={streakDays} currentStreak={currentStreak} />
+      <StreakBar
+        days={streakDays}
+        currentStreak={currentStreak}
+        onViewAll={onViewStreak}
+      />
       <SectionHeader />
       {/* CTA Kuis */}
       <TouchableOpacity
@@ -239,6 +252,18 @@ const styles = StyleSheet.create({
   streakDotActive: { backgroundColor: COLORS.primary },
   streakLine: { flex: 1, height: 6, backgroundColor: COLORS.addCreamDark },
   streakLineActive: { backgroundColor: COLORS.primary },
+  streakSeeAll: {
+    alignSelf: 'flex-end',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    marginTop: 10,
+  },
+  streakSeeAllText: {
+    fontSize: 12,
+    color: COLORS.blue,
+    textDecorationLine: 'underline',
+  },
 
   // Lanjutkan
   featuredCard: {
