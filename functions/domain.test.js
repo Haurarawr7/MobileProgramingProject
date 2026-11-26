@@ -9,6 +9,7 @@ const {
 test('only approved game reward keys award points', () => {
   assert.equal(getRewardPoints('simulation-m1'), 10);
   assert.equal(getRewardPoints('practice-flashcards'), 10);
+  assert.equal(getRewardPoints('practice-code-ordering'), 10);
   assert.equal(getRewardPoints(''), 0);
   assert.throws(() => getRewardPoints('custom-points'));
 });

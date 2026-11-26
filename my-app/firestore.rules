@@ -6,6 +6,34 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == userId;
     }
 
+    function isAdmin() {
+      return request.auth != null &&
+        request.auth.token.email == 'hauraamnun@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isApprovedTeacher() {
+      return request.auth != null &&
+        request.auth.token.email_verified == true &&
+        get(accountPath(request.auth.uid)).data.get('role', '') == 'teacher' &&
+        get(accountPath(request.auth.uid)).data.get('teacherApproved', false) == true;
+    }
+
+    function sameSchoolAs(userId) {
+      let teacherSchool = get(accountPath(request.auth.uid)).data.get('school', '');
+      let student = get(accountPath(userId)).data;
+      return isApprovedTeacher() &&
+        teacherSchool is string && teacherSchool.size() > 0 &&
+        student.get('role', 'student') == 'student' &&
+        student.get('school', '') is string &&
+        student.get('school', '').size() > 0 &&
+        student.get('school', '') == teacherSchool;
+    }
+
+    function canReadUser(userId) {
+      return signedInAs(userId) || isAdmin() || sameSchoolAs(userId);
+    }
+
     function accountPath(userId) {
       return /databases/$(database)/documents/users/$(userId);
     }
@@ -14,14 +42,12 @@ service cloud.firestore {
       return /databases/$(database)/documents/leaderboard/$(userId);
     }
 
-    function isAllowedTeacher() {
-      return request.auth != null &&
-        request.auth.token.email == 'hauraamnun@gmail.com' &&
-        request.auth.token.email_verified == true;
+    function teacherApplicationPath(userId) {
+      return /databases/$(database)/documents/teacherApplications/$(userId);
     }
 
     function hasMatchingLeaderboard(userId, account) {
-      return account.isGuest ||
+      return account.isGuest || account.role == 'admin' ||
         (existsAfter(leaderboardPath(userId)) &&
           getAfter(leaderboardPath(userId)).data.uid == userId &&
           getAfter(leaderboardPath(userId)).data.name == account.name &&
@@ -30,15 +56,17 @@ service cloud.firestore {
 
     function validAccount(account, userId) {
       return account.keys().hasAll([
-          'uid', 'email', 'name', 'photoURL', 'isGuest', 'role', 'school', 'grade',
+          'uid', 'email', 'name', 'photoURL', 'isGuest', 'role', 'teacherApproved',
+          'school', 'grade',
           'points', 'lifetimePoints', 'quizCount', 'currentStreak',
           'lastActivityDate', 'streakDays', 'rewardedActivities',
           'unlockedStories', 'createdAt', 'updatedAt'
         ]) &&
         account.keys().hasOnly([
-          'uid', 'email', 'name', 'photoURL', 'isGuest', 'role', 'school', 'grade',
+          'uid', 'email', 'name', 'photoURL', 'isGuest', 'role', 'teacherApproved',
+          'school', 'grade',
           'points', 'lifetimePoints', 'quizCount', 'currentStreak',
-          'lastActivityDate', 'streakDays', 'rewardedActivities',
+          'lastActivityDate', 'streakDays', 'dailyQuizRewardDate', 'rewardedActivities',
           'unlockedStories', 'createdAt', 'updatedAt'
         ]) &&
         account.uid == userId &&
@@ -48,8 +76,10 @@ service cloud.firestore {
         (account.photoURL == null ||
           (account.photoURL is string && account.photoURL.size() <= 2048)) &&
         account.isGuest is bool &&
-        account.role in ['student', 'teacher'] &&
-        (account.role != 'teacher' || isAllowedTeacher()) &&
+        account.role in ['student', 'teacher', 'admin'] &&
+        account.teacherApproved is bool &&
+        (account.role != 'teacher' || account.teacherApproved) &&
+        (account.role != 'admin' || isAdmin()) &&
         account.school is string && account.school.size() <= 100 &&
         account.grade is string && account.grade.size() <= 40 &&
         account.points is int && account.points >= 0 &&
@@ -59,10 +89,15 @@ service cloud.firestore {
         account.currentStreak is int && account.currentStreak >= 0 &&
         (account.lastActivityDate == null || account.lastActivityDate is string) &&
         account.streakDays is list && account.streakDays.size() <= 7 &&
+        (account.get('dailyQuizRewardDate', null) == null ||
+          account.dailyQuizRewardDate is timestamp) &&
         account.rewardedActivities is list &&
-        account.rewardedActivities.size() <= 9 &&
+        account.rewardedActivities.size() <= 16 &&
         account.rewardedActivities.toSet().hasOnly([
           'practice-flashcards', 'practice-matching', 'practice-speed-quiz',
+          'practice-code-ordering',
+          'lesson-m1', 'lesson-m2', 'lesson-m3', 'lesson-m4', 'lesson-m5',
+          'lesson-m6',
           'simulation-m1', 'simulation-m2', 'simulation-m3',
           'simulation-m4', 'simulation-m5', 'simulation-m6'
         ]) &&
@@ -72,12 +107,98 @@ service cloud.firestore {
         account.updatedAt is timestamp;
     }
 
+    function validTeacherApplication(userId) {
+      let account = get(accountPath(userId)).data;
+      return request.auth.token.email_verified == true &&
+        request.resource.data.keys().hasAll([
+          'uid', 'email', 'name', 'school', 'grade', 'status', 'createdAt',
+          'reviewedAt'
+        ]) &&
+        request.resource.data.keys().hasOnly([
+          'uid', 'email', 'name', 'school', 'grade', 'status', 'createdAt',
+          'reviewedAt'
+        ]) &&
+        request.resource.data.uid == userId &&
+        request.resource.data.email == request.auth.token.email &&
+        request.resource.data.name == account.name &&
+        request.resource.data.school == account.school &&
+        request.resource.data.grade == account.grade &&
+        request.resource.data.school is string &&
+        request.resource.data.school.size() > 0 &&
+        request.resource.data.grade is string &&
+        request.resource.data.grade.size() > 0 &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.reviewedAt == null &&
+        account.get('role', 'student') == 'student' &&
+        account.get('teacherApproved', false) == false;
+    }
+
+    function validTeacherApplicationReview(userId) {
+      return isAdmin() &&
+        resource.data.status == 'pending' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'reviewedAt', 'reviewedBy'
+        ]) &&
+        request.resource.data.status in ['approved', 'rejected'] &&
+        request.resource.data.reviewedAt == request.time &&
+        request.resource.data.reviewedBy == request.auth.uid &&
+        (request.resource.data.status != 'approved' ||
+          (existsAfter(accountPath(userId)) &&
+            getAfter(accountPath(userId)).data.role == 'teacher' &&
+            getAfter(accountPath(userId)).data.teacherApproved == true));
+    }
+
+    function validAdminTeacherApproval(userId) {
+      let application = getAfter(teacherApplicationPath(userId)).data;
+      return isAdmin() &&
+        existsAfter(teacherApplicationPath(userId)) &&
+        resource.data.get('role', 'student') == 'student' &&
+        request.resource.data.role == 'teacher' &&
+        request.resource.data.teacherApproved == true &&
+        request.resource.data.school == application.school &&
+        request.resource.data.grade == application.grade &&
+        request.resource.data.uid == resource.data.uid &&
+        request.resource.data.email == resource.data.email &&
+        request.resource.data.isGuest == resource.data.isGuest &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.updatedAt == request.time &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'role', 'teacherApproved', 'school', 'grade', 'updatedAt'
+        ]) &&
+        validAccount(request.resource.data, userId) &&
+        application.uid == userId &&
+        application.status == 'approved' &&
+        application.reviewedBy == request.auth.uid;
+    }
+
+    function validWorksheetAnswers(answers) {
+      return answers is map &&
+        answers.keys().size() >= 1 &&
+        answers.keys().size() <= 10 &&
+        answers.keys().hasOnly([
+          'q1', 'q2', 'q3', 'q4', 'q5', 'q6', 'q7', 'q8', 'q9', 'q10'
+        ]) &&
+        (!('q1' in answers) || (answers.q1 is string && answers.q1.size() <= 1500)) &&
+        (!('q2' in answers) || (answers.q2 is string && answers.q2.size() <= 1500)) &&
+        (!('q3' in answers) || (answers.q3 is string && answers.q3.size() <= 1500)) &&
+        (!('q4' in answers) || (answers.q4 is string && answers.q4.size() <= 1500)) &&
+        (!('q5' in answers) || (answers.q5 is string && answers.q5.size() <= 1500)) &&
+        (!('q6' in answers) || (answers.q6 is string && answers.q6.size() <= 1500)) &&
+        (!('q7' in answers) || (answers.q7 is string && answers.q7.size() <= 1500)) &&
+        (!('q8' in answers) || (answers.q8 is string && answers.q8.size() <= 1500)) &&
+        (!('q9' in answers) || (answers.q9 is string && answers.q9.size() <= 1500)) &&
+        (!('q10' in answers) || (answers.q10 is string && answers.q10.size() <= 1500));
+    }
+
     function validRewardIncrement() {
       let oldRewards = resource.data.get('rewardedActivities', []);
       let newRewards = request.resource.data.rewardedActivities;
       return request.resource.data.points == resource.data.get('points', 0) + 10 &&
         request.resource.data.lifetimePoints ==
           resource.data.get('lifetimePoints', resource.data.get('points', 0)) + 10 &&
+        request.resource.data.get('dailyQuizRewardDate', null) ==
+          resource.data.get('dailyQuizRewardDate', null) &&
         newRewards.size() == oldRewards.size() + 1 &&
         newRewards.toSet().difference(oldRewards.toSet()).size() == 1 &&
         oldRewards.toSet().difference(newRewards.toSet()).size() == 0;
@@ -89,6 +210,8 @@ service cloud.firestore {
       return request.resource.data.points == resource.data.get('points', 0) - 50 &&
         request.resource.data.lifetimePoints ==
           resource.data.get('lifetimePoints', resource.data.get('points', 0)) &&
+        request.resource.data.get('dailyQuizRewardDate', null) ==
+          resource.data.get('dailyQuizRewardDate', null) &&
         newStories.size() == oldStories.size() + 1 &&
         newStories.toSet().difference(oldStories.toSet()).hasOnly([
           'story-binary-search'
@@ -96,10 +219,25 @@ service cloud.firestore {
         oldStories.toSet().difference(newStories.toSet()).size() == 0;
     }
 
+    function validDailyQuizReward() {
+      return request.resource.data.points == resource.data.get('points', 0) + 10 &&
+        request.resource.data.lifetimePoints ==
+          resource.data.get('lifetimePoints', resource.data.get('points', 0)) + 10 &&
+        request.resource.data.quizCount == resource.data.get('quizCount', 0) + 1 &&
+        request.resource.data.get('dailyQuizRewardDate', null) == request.time.date() &&
+        resource.data.get('dailyQuizRewardDate', null) != request.time.date() &&
+        request.resource.data.rewardedActivities ==
+          resource.data.get('rewardedActivities', []) &&
+        request.resource.data.unlockedStories ==
+          resource.data.get('unlockedStories', []);
+    }
+
     function scoreFieldsUnchanged() {
       return request.resource.data.points == resource.data.get('points', 0) &&
         request.resource.data.lifetimePoints ==
           resource.data.get('lifetimePoints', resource.data.get('points', 0)) &&
+        request.resource.data.get('dailyQuizRewardDate', null) ==
+          resource.data.get('dailyQuizRewardDate', null) &&
         request.resource.data.rewardedActivities ==
           resource.data.get('rewardedActivities', []) &&
         request.resource.data.unlockedStories ==
@@ -107,60 +245,110 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if signedInAs(userId);
-      allow list, delete: if false;
+      allow get, list: if canReadUser(userId);
+      allow delete: if isAdmin();
 
       allow create: if signedInAs(userId) &&
         validAccount(request.resource.data, userId) &&
+        (request.resource.data.role == 'student' || isAdmin()) &&
+        !request.resource.data.teacherApproved &&
         request.resource.data.points == 0 &&
         request.resource.data.lifetimePoints == 0 &&
         request.resource.data.rewardedActivities.size() == 0 &&
         request.resource.data.unlockedStories.size() == 0 &&
         hasMatchingLeaderboard(userId, request.resource.data);
 
-      allow update: if signedInAs(userId) &&
+      allow update: if (signedInAs(userId) &&
         validAccount(request.resource.data, userId) &&
         request.resource.data.uid == resource.data.uid &&
         request.resource.data.email == resource.data.email &&
         request.resource.data.isGuest == resource.data.isGuest &&
         (
-          request.resource.data.role == resource.data.get(
-            'role', request.resource.data.role
-          ) ||
-          (request.resource.data.role == 'teacher' && isAllowedTeacher()) ||
-          (
-            resource.data.get('role', 'student') == 'teacher' &&
-            request.resource.data.role == 'student'
-          )
+          resource.data.get('role', 'student') != 'teacher' ||
+          request.resource.data.school == resource.data.school
+        ) &&
+        (
+          request.resource.data.role == resource.data.get('role', 'student') ||
+          (isAdmin() && request.resource.data.role == 'admin')
+        ) &&
+        (
+          request.resource.data.teacherApproved ==
+            resource.data.get('teacherApproved', false) ||
+          (isAdmin() && request.resource.data.role == 'admin' &&
+            !request.resource.data.teacherApproved)
         ) &&
         request.resource.data.createdAt == resource.data.get(
           'createdAt', request.resource.data.createdAt
         ) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'name', 'photoURL', 'role', 'school', 'grade', 'points', 'lifetimePoints',
-          'quizCount', 'currentStreak', 'lastActivityDate', 'streakDays',
-          'rewardedActivities', 'unlockedStories', 'createdAt', 'updatedAt'
+          'name', 'photoURL', 'role', 'teacherApproved', 'school', 'grade',
+          'points', 'lifetimePoints', 'quizCount', 'currentStreak', 'lastActivityDate', 'streakDays',
+          'dailyQuizRewardDate', 'rewardedActivities', 'unlockedStories',
+          'createdAt', 'updatedAt'
         ]) &&
-        (scoreFieldsUnchanged() || validRewardIncrement() || validStoryPurchase()) &&
-        hasMatchingLeaderboard(userId, request.resource.data);
+        (scoreFieldsUnchanged() || validRewardIncrement() || validDailyQuizReward() ||
+          validStoryPurchase()) &&
+        hasMatchingLeaderboard(userId, request.resource.data)) ||
+        validAdminTeacherApproval(userId);
 
       match /progress/{materiId} {
-        allow read, write: if signedInAs(userId);
+        allow read: if canReadUser(userId);
+        allow write: if signedInAs(userId);
       }
 
       match /activities/{activityId} {
-        allow read: if signedInAs(userId);
+        allow read: if canReadUser(userId);
         allow create: if signedInAs(userId) &&
           request.resource.data.keys().hasOnly([
             'kind', 'icon', 'title', 'subtitle', 'correctCount',
-            'totalQuestions', 'correct', 'total', 'quizId', 'createdAt'
+            'totalQuestions', 'correct', 'total', 'quizId', 'level', 'materiId',
+            'mistakes', 'createdAt'
           ]) &&
           request.resource.data.kind in [
             'lesson', 'quiz', 'practice-game', 'simulation', 'story'
           ] &&
-          request.resource.data.createdAt is timestamp;
+          request.resource.data.createdAt is timestamp &&
+          (!('level' in request.resource.data) ||
+            request.resource.data.level in [1, 2, 3, 4, 5]) &&
+          (!('materiId' in request.resource.data) ||
+            request.resource.data.materiId in ['m1', 'm2', 'm3', 'm4', 'm5', 'm6']) &&
+          (!('mistakes' in request.resource.data) ||
+            (request.resource.data.mistakes is int && request.resource.data.mistakes >= 0));
         allow update, delete: if false;
       }
+
+      match /lkpdSubmissions/{submissionId} {
+        allow read: if canReadUser(userId);
+        allow create: if signedInAs(userId) &&
+          request.resource.data.keys().hasAll([
+            'worksheetId', 'title', 'answers', 'uid', 'createdAt'
+          ]) &&
+          request.resource.data.keys().hasOnly([
+            'worksheetId', 'title', 'answers', 'uid', 'createdAt'
+          ]) &&
+          request.resource.data.uid == userId &&
+          request.resource.data.worksheetId is string &&
+          request.resource.data.worksheetId.matches('^[A-Za-z0-9_-]{1,80}$') &&
+          request.resource.data.title is string &&
+          request.resource.data.title.size() > 0 &&
+          request.resource.data.title.size() <= 100 &&
+          validWorksheetAnswers(request.resource.data.answers) &&
+          request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    match /teacherApplications/{userId} {
+      allow get, list: if isAdmin() || signedInAs(userId);
+      allow create: if signedInAs(userId) &&
+        !exists(teacherApplicationPath(userId)) &&
+        validTeacherApplication(userId);
+      allow update: if (
+        signedInAs(userId) &&
+        resource.data.status == 'rejected' &&
+        validTeacherApplication(userId)
+      ) || validTeacherApplicationReview(userId);
+      allow delete: if false;
     }
 
     match /leaderboard/{userId} {
@@ -168,17 +356,20 @@ service cloud.firestore {
       allow create, update: if signedInAs(userId) &&
         request.resource.data.keys().hasOnly(['uid', 'name', 'points']) &&
         request.resource.data.uid == userId &&
+        existsAfter(accountPath(userId)) &&
+        getAfter(accountPath(userId)).data.get('role', 'student') != 'admin' &&
         request.resource.data.name is string &&
         request.resource.data.name.size() > 0 &&
         request.resource.data.name.size() <= 50 &&
         request.resource.data.points is int &&
         request.resource.data.points >= 0 &&
-        existsAfter(accountPath(userId)) &&
         !getAfter(accountPath(userId)).data.isGuest &&
         request.resource.data.name == getAfter(accountPath(userId)).data.name &&
         request.resource.data.points ==
           getAfter(accountPath(userId)).data.lifetimePoints;
-      allow delete: if false;
+      allow delete: if signedInAs(userId) &&
+        (getAfter(accountPath(userId)).data.get('role', 'student') == 'admin' ||
+          getAfter(accountPath(userId)).data.get('isGuest', false) == true);
     }
   }
 }

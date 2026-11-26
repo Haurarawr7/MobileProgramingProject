@@ -4,6 +4,7 @@ const REWARD_POINTS = Object.freeze({
   'practice-flashcards': GAME_COMPLETION_REWARD,
   'practice-matching': GAME_COMPLETION_REWARD,
   'practice-speed-quiz': GAME_COMPLETION_REWARD,
+  'practice-code-ordering': GAME_COMPLETION_REWARD,
   'simulation-m1': GAME_COMPLETION_REWARD,
   'simulation-m2': GAME_COMPLETION_REWARD,
   'simulation-m3': GAME_COMPLETION_REWARD,

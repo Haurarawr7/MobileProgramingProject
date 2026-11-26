@@ -24,6 +24,17 @@ import {
 
 const USER_SESSION_KEY = '@user_session';
 
+async function refreshEmailVerification(user) {
+  if (!user) return;
+
+  try {
+    await user.reload();
+    await user.getIdToken(true);
+  } catch (error) {
+    console.warn('Gagal memperbarui status verifikasi email:', error);
+  }
+}
+
 /**
  * Mendapatkan sesi user yang tersimpan di storage lokal.
  */
@@ -54,6 +65,7 @@ export async function getSavedUser() {
       await AsyncStorage.removeItem(USER_SESSION_KEY);
       return null;
     }
+    await refreshEmailVerification(user);
 
     const userData = {
       uid: user.uid,
@@ -130,6 +142,7 @@ export async function loginWithEmail(email, password, role = USER_ROLE_STUDENT) 
   try {
     const userCredential = await signInWithEmailAndPassword(auth, cleanEmail, password);
     const user = userCredential.user;
+    await refreshEmailVerification(user);
     if (selectedRole === USER_ROLE_TEACHER && !user.emailVerified) {
       try {
         await sendEmailVerification(user);
@@ -190,6 +203,7 @@ export async function registerWithEmail(
   try {
     const userCredential = await createUserWithEmailAndPassword(auth, cleanEmail, password);
     const user = userCredential.user;
+    await refreshEmailVerification(user);
 
     if (cleanName) {
       await updateProfile(user, { displayName: cleanName });
@@ -274,6 +288,7 @@ export async function loginWithGoogleCredential(
     const credential = GoogleAuthProvider.credential(idToken);
     const userCredential = await signInWithCredential(auth, credential);
     const user = userCredential.user;
+    await refreshEmailVerification(user);
     const name =
       user.displayName ||
       userInfo?.name ||

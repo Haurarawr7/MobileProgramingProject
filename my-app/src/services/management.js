@@ -26,8 +26,14 @@ function requireCurrentUser() {
   return auth.currentUser;
 }
 
-function requireAdmin() {
+async function requireAdmin() {
   const user = requireCurrentUser();
+  try {
+    await user.reload();
+    await user.getIdToken(true);
+  } catch {
+    throw new Error('Status akun Admin tidak dapat diperbarui. Coba masuk kembali.');
+  }
   if (
     user.email?.toLowerCase() !== ADMIN_EMAIL ||
     user.emailVerified !== true
@@ -39,6 +45,12 @@ function requireAdmin() {
 
 export async function requestTeacherAccess() {
   const user = requireCurrentUser();
+  try {
+    await user.reload();
+    await user.getIdToken(true);
+  } catch {
+    throw new Error('Status verifikasi email tidak dapat diperbarui.');
+  }
   if (user.emailVerified !== true) {
     throw new Error('Verifikasi email sebelum mengajukan akses Guru.');
   }
@@ -78,7 +90,7 @@ export async function requestTeacherAccess() {
 }
 
 export async function reviewTeacherApplication(uid, decision) {
-  const admin = requireAdmin();
+  const admin = await requireAdmin();
   if (typeof uid !== 'string' || !['approve', 'reject'].includes(decision)) {
     throw new Error('Pengajuan atau keputusan tidak valid.');
   }
@@ -184,7 +196,7 @@ export async function getTeacherDashboard() {
 }
 
 export async function getAdminOverview() {
-  requireAdmin();
+  await requireAdmin();
   const [users, teachers, students, pendingApplications, learningActivities] =
     await Promise.all([
       getCountFromServer(collection(db, 'users')),
@@ -212,7 +224,7 @@ export async function getAdminOverview() {
 }
 
 export async function listAdminUsers(pageToken) {
-  requireAdmin();
+  await requireAdmin();
   const constraints = [orderBy('name')];
   if (pageToken) constraints.push(startAfter(pageToken));
   constraints.push(limit(ADMIN_USER_PAGE_SIZE));
@@ -268,7 +280,7 @@ export async function getTeacherApplicationStatus(uid) {
 }
 
 export async function listTeacherApplications() {
-  requireAdmin();
+  await requireAdmin();
   const snapshot = await getDocs(collection(db, 'teacherApplications'));
   return snapshot.docs
     .map((item) => ({ id: item.id, ...item.data() }))
